@@ -36,18 +36,3 @@ func Created(c *fiber.Ctx, message string, data interface{}, location string) er
 func NoContent(c *fiber.Ctx) error {
 	return c.SendStatus(fiber.StatusNoContent)
 }
-
-// Fail mengirim response gagal dengan pesan umum (tanpa detail per field).
-func Fail(c *fiber.Ctx, status int, message string) error {
-	return c.Status(status).JSON(model.WebResponse{
-		Message: message,
-	})
-}
-
-// FailValidation mengirim 422 beserta daftar pesan error per field.
-func FailValidation(c *fiber.Ctx, errs []string) error {
-	return c.Status(fiber.StatusUnprocessableEntity).JSON(model.WebResponse{
-		Message: "validasi gagal",
-		Errors:  errs,
-	})
-}

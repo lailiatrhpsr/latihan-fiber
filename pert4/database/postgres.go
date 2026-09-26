@@ -6,7 +6,7 @@ import (
 	"log"
 	"time"
 
-	"latihan-fiber/pert3/config"
+	"latihan-fiber/pert4/config"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )

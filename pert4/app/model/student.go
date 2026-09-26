@@ -13,27 +13,24 @@ type Student struct {
 }
 
 type CreateStudentRequest struct {
-	NIM      string  `json:"nim"`
-	Name     string  `json:"name"`
-	Grade    float64 `json:"grade"`
+	NIM      string  `json:"nim" validate:"required,nim"`
+	Name     string  `json:"name" validate:"required,min=3,max=150"`
+	Grade    float64 `json:"grade" validate:"min=0,max=100"`
 	IsActive bool    `json:"is_active"`
-	OwnerID   int    `json:"owner_id"`
 }
 
 type ReplaceStudentRequest struct {
-	NIM      string  `json:"nim"`
-	Name     string  `json:"name"`
-	Grade    float64 `json:"grade"`
+	NIM      string  `json:"nim" validate:"required,nim"`
+	Name     string  `json:"name" validate:"required,min=3,max=150"`
+	Grade    float64 `json:"grade" validate:"min=0,max=100"`
 	IsActive bool    `json:"is_active"`
-	OwnerID   int    `json:"owner_id"`
 }
 
 type PatchStudentRequest struct {
-	NIM      *string  `json:"nim,omitempty"`
-	Name     *string  `json:"name,omitempty"`
-	Grade    *float64 `json:"grade,omitempty"`
+	NIM      *string  `json:"nim,omitempty" validate:"nim"`
+	Name     *string  `json:"name,omitempty" validate:"min=3,max=150"`
+	Grade    *float64 `json:"grade,omitempty" validate:"min=0,max=100"`
 	IsActive *bool    `json:"is_active,omitempty"`
-	OwnerID   *int    `json:"owner_id,omitempty"`
 }
 
 type ListQuery struct {

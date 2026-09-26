@@ -31,7 +31,7 @@ func NewStudentService(
 // HealthCheck memeriksa ketersediaan server dan koneksi PostgreSQL.
 func (s *StudentService) HealthCheck(c *fiber.Ctx) error {
 	if err := s.db.Ping(c.Context()); err != nil {
-		return helper.Fail(c, fiber.StatusServiceUnavailable, "layanan basis data tidak tersedia")
+		return helper.ServiceUnavailable("layanan basis data tidak tersedia")
 	}
 	return helper.Success(c, fiber.StatusOK, "server dan basis data berjalan", fiber.Map{
 		"database": "connected",
@@ -44,7 +44,7 @@ func (s *StudentService) List(c *fiber.Ctx) error {
 
 	students, meta, err := s.repo.FindAll(c.Context(), q)
 	if err != nil {
-		return helper.Fail(c, fiber.StatusInternalServerError, "terjadi kesalahan pada server")
+		return helper.Internal(err)
 	}
 
 	return helper.SuccessList(c, "daftar mahasiswa berhasil diambil", students, meta)
@@ -54,22 +54,21 @@ func (s *StudentService) List(c *fiber.Ctx) error {
 func (s *StudentService) Get(c *fiber.Ctx) error {
 	current, ok := helper.CurrentUser(c)
 	if !ok {
-		return helper.Fail(c, fiber.StatusUnauthorized, "belum terautentikasi")
+		return helper.Unauthorized("belum terautentikasi")
 	}
 
 	id, valid := helper.ParamID(c)
 	if !valid {
-		return helper.Fail(c, fiber.StatusBadRequest, "id harus berupa angka")
+		return helper.BadRequest("id harus berupa angka")
 	}
 
 	student, err := s.repo.FindByID(c.Context(), id)
 	if err != nil {
-		return translateError(c, err, "terjadi kesalahan pada server")
+		return translateStudentError(err)
 	}
 
 	if !CanAccessStudent(current, student.OwnerID, s.perms, "student:read:any") {
-		return helper.Fail(c, fiber.StatusForbidden,
-			"tidak berhak mengakses data mahasiswa ini")
+		return helper.Forbidden("tidak berhak mengakses data mahasiswa ini")
 	}
 
 	return helper.Success(c, fiber.StatusOK, "mahasiswa ditemukan", student)
@@ -80,17 +79,17 @@ func (s *StudentService) Get(c *fiber.Ctx) error {
 func (s *StudentService) Create(c *fiber.Ctx) error {
 	current, ok := helper.CurrentUser(c)
 	if !ok {
-		return helper.Fail(c, fiber.StatusUnauthorized, "belum terautentikasi")
+		return helper.Unauthorized("belum terautentikasi")
 	}
 
 	var req model.CreateStudentRequest
 	if err := c.BodyParser(&req); err != nil {
-		return helper.Fail(c, fiber.StatusBadRequest, "body tidak valid")
+		return helper.BadRequest("body tidak valid")
 	}
 
 	// Business rules-nya dipanggil, bukan ditulis ulang di sini.
-	if errs := ValidateCreate(req); len(errs) > 0 {
-		return helper.FailValidation(c, errs)
+	if errs := helper.ValidateStruct(req); errs != nil {
+		return helper.Validation(errs)
 	}
 
 	newStudent := model.Student{
@@ -103,10 +102,7 @@ func (s *StudentService) Create(c *fiber.Ctx) error {
 
 	createdStudent, err := s.repo.Create(c.Context(), newStudent)
 	if err != nil {
-		if errors.Is(err, repository.ErrDuplicate) {
-			return helper.Fail(c, fiber.StatusConflict, "nim sudah terdaftar")
-		}
-		return helper.Fail(c, fiber.StatusInternalServerError, "terjadi kesalahan pada server")
+		return translateStudentError(err)
 	}
 
 	return helper.Created(c, "mahasiswa berhasil dibuat", createdStudent,
@@ -117,31 +113,30 @@ func (s *StudentService) Create(c *fiber.Ctx) error {
 func (s *StudentService) Replace(c *fiber.Ctx) error {
 	current, ok := helper.CurrentUser(c)
 	if !ok {
-		return helper.Fail(c, fiber.StatusUnauthorized, "belum terautentikasi")
+		return helper.Unauthorized("belum terautentikasi")
 	}
 
 	id, valid := helper.ParamID(c)
 	if !valid {
-		return helper.Fail(c, fiber.StatusBadRequest, "id harus berupa angka")
+		return helper.BadRequest("id harus berupa angka")
 	}
 
 	var req model.ReplaceStudentRequest
 	if err := c.BodyParser(&req); err != nil {
-		return helper.Fail(c, fiber.StatusBadRequest, "body tidak valid")
+		return helper.BadRequest("body tidak valid")
 	}
 
-	if errs := ValidateReplace(req); len(errs) > 0 {
-		return helper.FailValidation(c, errs)
+	if errs := helper.ValidateStruct(req); errs != nil {
+		return helper.Validation(errs)
 	}
 
 	existing, err := s.repo.FindByID(c.Context(), id)
 	if err != nil {
-		return translateError(c, err, "terjadi kesalahan pada server")
+		return translateStudentError(err)
 	}
 
 	if !CanAccessStudent(current, existing.OwnerID, s.perms, "student:update:any") {
-		return helper.Fail(c, fiber.StatusForbidden,
-			"tidak berhak mengubah data mahasiswa ini")
+		return helper.Forbidden("tidak berhak mengubah data mahasiswa ini")
 	}
 
 	studentToUpdate := model.Student{
@@ -154,7 +149,7 @@ func (s *StudentService) Replace(c *fiber.Ctx) error {
 
 	updatedStudent, err := s.repo.Update(c.Context(), studentToUpdate)
 	if err != nil {
-		return translateError(c, err, "terjadi kesalahan pada server")
+		return translateStudentError(err)
 	}
 
 	return helper.Success(c, fiber.StatusOK, "mahasiswa berhasil diperbarui (replace)", updatedStudent)
@@ -164,38 +159,33 @@ func (s *StudentService) Replace(c *fiber.Ctx) error {
 func (s *StudentService) Patch(c *fiber.Ctx) error {
 	current, ok := helper.CurrentUser(c)
 	if !ok {
-		return helper.Fail(c, fiber.StatusUnauthorized, "belum terautentikasi")
+		return helper.Unauthorized("belum terautentikasi")
 	}
 
 	id, valid := helper.ParamID(c)
 	if !valid {
-		return helper.Fail(c, fiber.StatusBadRequest, "id harus berupa angka")
+		return helper.BadRequest("id harus berupa angka")
 	}
 
 	var req model.PatchStudentRequest
 	if err := c.BodyParser(&req); err != nil {
-		return helper.Fail(c, fiber.StatusBadRequest, "body tidak valid")
+		return helper.BadRequest("body tidak valid")
 	}
 
-	// Ambil data lama dari basis data terlebih dahulu.
 	existing, err := s.repo.FindByID(c.Context(), id)
 	if err != nil {
-		return translateError(c, err, "terjadi kesalahan pada server")
+		return translateStudentError(err)
 	}
 
 	if !CanAccessStudent(current, existing.OwnerID, s.perms, "student:update:any") {
-		return helper.Fail(c, fiber.StatusForbidden,
-			"tidak berhak mengubah data mahasiswa ini")
+		return helper.Forbidden("tidak berhak mengubah data mahasiswa ini")
 	}
 
-	updated, errs := ApplyPatch(existing, req)
-	if len(errs) > 0 {
-		return helper.FailValidation(c, errs)
-	}
+	updated := ApplyPatch(existing, req)
 
 	result, err := s.repo.Update(c.Context(), updated)
 	if err != nil {
-		return translateError(c, err, "terjadi kesalahan pada server")
+		return translateStudentError(err)
 	}
 
 	return helper.Success(c, fiber.StatusOK, "mahasiswa berhasil diperbarui (patch)", result)
@@ -205,23 +195,23 @@ func (s *StudentService) Patch(c *fiber.Ctx) error {
 func (s *StudentService) Delete(c *fiber.Ctx) error {
 	id, valid := helper.ParamID(c)
 	if !valid {
-		return helper.Fail(c, fiber.StatusBadRequest, "id harus berupa angka")
+		return helper.BadRequest("id harus berupa angka")
 	}
 
 	if err := s.repo.Delete(c.Context(), id); err != nil {
-		return translateError(c, err, "terjadi kesalahan pada server")
+		return translateStudentError(err)
 	}
 
 	return helper.NoContent(c)
 }
 
-func translateError(c *fiber.Ctx, err error, generalMessage string) error {
+func translateStudentError(err error) error {
 	switch {
 	case errors.Is(err, repository.ErrNotFound):
-		return helper.Fail(c, fiber.StatusNotFound, "mahasiswa tidak ditemukan")
+		return helper.NotFound("mahasiswa tidak ditemukan")
 	case errors.Is(err, repository.ErrDuplicate):
-		return helper.Fail(c, fiber.StatusConflict, "nim sudah dipakai mahasiswa lain")
+		return helper.Conflict("nim sudah dipakai mahasiswa lain")
 	default:
-		return helper.Fail(c, fiber.StatusInternalServerError, generalMessage)
+		return helper.Internal(err)
 	}
 }
