@@ -23,6 +23,16 @@ func SuccessList(c *fiber.Ctx, message string, data interface{}, meta model.Meta
 	})
 }
 
+// SuccessCursor mengirim response sukses untuk endpoint yang memakai
+// keyset (cursor) pagination 
+func SuccessCursor(c *fiber.Ctx, message string, data interface{}, meta model.CursorMeta) error {
+	return c.Status(fiber.StatusOK).JSON(fiber.Map{
+		"message": message,
+		"data":    data,
+		"meta":    meta,
+	})
+}
+
 // Created mengirim 201 sekaligus memasang header Location.
 func Created(c *fiber.Ctx, message string, data interface{}, location string) error {
 	c.Set("Location", location)

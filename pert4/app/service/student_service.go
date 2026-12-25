@@ -40,6 +40,19 @@ func (s *StudentService) HealthCheck(c *fiber.Ctx) error {
 
 // GET /api/v1/students
 func (s *StudentService) List(c *fiber.Ctx) error {
+	format, err := helper.Negotiate(c, helper.FormatJSON, helper.FormatCSV)
+	if err != nil {
+		return err
+	}
+
+	useCursor := c.Query("cursor") != "" || c.Query("mode") == "cursor"
+	if useCursor {
+		return s.listByCursor(c, format)
+	}
+	return s.listByOffset(c, format)
+}
+
+func (s *StudentService) listByOffset(c *fiber.Ctx, format string) error {
 	q := helper.ParseListQuery(c)
 
 	students, meta, err := s.repo.FindAll(c.Context(), q)
@@ -47,7 +60,40 @@ func (s *StudentService) List(c *fiber.Ctx) error {
 		return helper.Internal(err)
 	}
 
+	if format == helper.FormatCSV {
+		return helper.WriteStudentsCSV(c, students)
+	}
 	return helper.SuccessList(c, "daftar mahasiswa berhasil diambil", students, meta)
+}
+
+func (s *StudentService) listByCursor(c *fiber.Ctx, format string) error {
+	q, err := helper.ParseCursorQuery(c)
+	if err != nil {
+		return err
+	}
+
+	rows, err := s.repo.FindAfterCursor(c.Context(), q)
+	if err != nil {
+		return helper.Internal(err)
+	}
+
+	// Baris tambahan hasil limit+1 dipotong disini. Hanya penanda bahwa 
+	// masih ada halaman berikutnya, bukan bagian dari halaman ini.
+	hasMore := len(rows) > q.Limit
+	if hasMore {
+		rows = rows[:q.Limit]
+	}
+
+	meta := model.CursorMeta{Limit: q.Limit, HasMore: hasMore}
+	if hasMore && len(rows) > 0 {
+		last := rows[len(rows)-1]
+		meta.NextCursor = helper.EncodeCursor(last.CreatedAt, last.ID)
+	}
+
+	if format == helper.FormatCSV {
+		return helper.WriteStudentsCSV(c, rows)
+	}
+	return helper.SuccessCursor(c, "daftar mahasiswa berhasil diambil", rows, meta)
 }
 
 // GET /api/v1/students/:id
@@ -169,7 +215,15 @@ func (s *StudentService) Patch(c *fiber.Ctx) error {
 
 	var req model.PatchStudentRequest
 	if err := c.BodyParser(&req); err != nil {
-		return helper.BadRequest("body tidak valid")
+		return helper.BadRequest("body harus berupa JSON yang valid")
+	}
+
+	if IsEmptyPatch(req) {
+		return helper.BadRequest("body PATCH harus memuat setidaknya satu field")
+	}
+
+	if errs := helper.ValidateStruct(req); errs != nil {
+		return helper.Validation(errs)
 	}
 
 	existing, err := s.repo.FindByID(c.Context(), id)

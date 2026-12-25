@@ -28,6 +28,7 @@ var allowedSort = map[string]string{
 
 type StudentRepository interface {
 	FindAll(ctx context.Context, q model.ListQuery) ([]model.Student, model.Meta, error)
+	FindAfterCursor(ctx context.Context, q model.CursorQuery) ([]model.Student, error)
 	FindByID(ctx context.Context, id int) (model.Student, error)
 	Create(ctx context.Context, s model.Student) (model.Student, error)
 	Update(ctx context.Context, s model.Student) (model.Student, error)
@@ -132,6 +133,69 @@ func (r *studentRepository) FindAll(ctx context.Context, q model.ListQuery) ([]m
 	}
 
 	return students, meta, nil
+}
+
+func (r *studentRepository) FindAfterCursor(ctx context.Context, q model.CursorQuery) ([]model.Student, error) {
+	var (
+		conditions []string
+		args       []interface{}
+		argIdx     = 1
+	)
+
+	if q.Search != "" {
+		conditions = append(conditions, fmt.Sprintf("name ILIKE $%d", argIdx))
+		args = append(args, "%"+q.Search+"%")
+		argIdx++
+	}
+	if q.IsActive != nil {
+		conditions = append(conditions, fmt.Sprintf("is_active = $%d", argIdx))
+		args = append(args, *q.IsActive)
+		argIdx++
+	}
+	if q.After != nil {
+		conditions = append(conditions,
+			fmt.Sprintf("(created_at, id) < ($%d, $%d)", argIdx, argIdx+1))
+		args = append(args, q.After.CreatedAt, q.After.ID)
+		argIdx += 2
+	}
+
+	whereClause := ""
+	if len(conditions) > 0 {
+		whereClause = "WHERE " + strings.Join(conditions, " AND ")
+	}
+
+	limit := q.Limit
+	if limit < 1 {
+		limit = 10
+	}
+	args = append(args, limit+1)
+
+	query := fmt.Sprintf(
+		`SELECT id, nim, name, grade, is_active, owner_id, created_at
+		 FROM students %s
+		 ORDER BY created_at DESC, id DESC
+		 LIMIT $%d`,
+		whereClause, argIdx,
+	)
+
+	rows, err := r.db.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	students := make([]model.Student, 0, limit+1)
+	for rows.Next() {
+		var s model.Student
+		if err := rows.Scan(&s.ID, &s.NIM, &s.Name, &s.Grade, &s.IsActive, &s.OwnerID, &s.CreatedAt); err != nil {
+			return nil, err
+		}
+		students = append(students, s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return students, nil
 }
 
 func (r *studentRepository) FindByID(ctx context.Context, id int) (model.Student, error) {
