@@ -128,3 +128,10 @@ func Internal(cause error) *AppError {
 		Message: "terjadi kesalahan pada server", cause: cause,
 	}
 }
+
+
+// NewError dipakai bila sebuah kegagalan butuh kode yang lebih spesifik
+// daripada kode umum — misalnya COURSE_FULL alih-alih CONFLICT.
+func NewError(status int, code, message string) *AppError {
+	return &AppError{Status: status, Code: code, Message: message}
+}

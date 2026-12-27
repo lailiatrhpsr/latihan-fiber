@@ -51,6 +51,11 @@ func main() {
 	
 	studentService := service.NewStudentService(studentRepository, pool, permissions)
 
+	// repository menerima DBTX (pool); transaction dibuka lewat TxManager.
+	txManager := repository.NewTxManager(pool)
+	courseService := service.NewCourseService(repository.NewCourseRepository(pool), txManager)
+	supervisorService := service.NewSupervisorService(repository.NewSupervisorRepository(pool), txManager)
+
 	jwtManager := helper.NewJWTManager(
 		jwtSecret,
 		config.GetEnv("JWT_ISSUER", "praktikum-backend"),
@@ -68,6 +73,8 @@ func main() {
 		StudentService: studentService,
 		AuthService:    authService,
 		Permissions:    permissions,
+		CourseService:  courseService,
+		SupervisorService: supervisorService,
 	})
 	port := config.GetEnv("APP_PORT", "3000")
 
