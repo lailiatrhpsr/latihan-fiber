@@ -102,8 +102,17 @@ func ValidateStruct(s any) map[string]string {
 
 	result := make(map[string]string, len(fieldErrors))
 	for _, fe := range fieldErrors {
-		if _, exists := result[fe.Field()]; !exists {
-			result[fe.Field()] = messageFor(fe)
+		// Namespace memuat jalur lengkap, misalnya
+		// "PutPortfolioRequest.projects[2].title". Nama struct paling luar
+		// dibuang; untuk field biasa hasilnya tetap sama dengan fe.Field().
+		// Tanpa jalur, error pada elemen array yang berbeda saling menimpa
+		// karena sama-sama bernama "title".
+		key := fe.Namespace()
+		if i := strings.Index(key, "."); i >= 0 {
+			key = key[i+1:]
+		}
+		if _, exists := result[key]; !exists {
+			result[key] = messageFor(fe)
 		}
 	}
 	return result
@@ -119,15 +128,25 @@ func messageFor(fe validator.FieldError) string {
 	case "email":
 		return "format email tidak valid"
 	case "min":
-		if fe.Kind() == reflect.String {
+		switch fe.Kind() {
+		case reflect.String:
 			return "minimal " + fe.Param() + " karakter"
+		case reflect.Slice, reflect.Array, reflect.Map:
+			return "minimal " + fe.Param() + " item"
 		}
 		return "nilai minimal " + fe.Param()
 	case "max":
-		if fe.Kind() == reflect.String {
+		switch fe.Kind() {
+		case reflect.String:
 			return "maksimal " + fe.Param() + " karakter"
+		case reflect.Slice, reflect.Array, reflect.Map:
+			return "maksimal " + fe.Param() + " item"
 		}
 		return "nilai maksimal " + fe.Param()
+	case "url":
+		return "format URL tidak valid"
+	case "datetime":
+		return "format tanggal harus YYYY-MM-DD"
 	case "alphanum":
 		return "hanya boleh berisi huruf dan angka"
 	case "nospace":

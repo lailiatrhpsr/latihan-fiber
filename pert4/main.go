@@ -35,6 +35,22 @@ func main() {
 	pool := database.NewPostgresPool()
 	defer pool.Close()
 
+	// 3b. MongoDB (Modul 10). Ping dilakukan di NewMongoClient, sehingga
+	// aplikasi menolak menyala bila MongoDB tidak dapat dihubungi.
+	mongoClient, err := database.NewMongoClient(context.Background())
+	if err != nil {
+		logger.Error("gagal terhubung ke MongoDB", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
+	// Disconnect diberi batas waktu sendiri, karena context request sudah
+	// tidak berlaku saat aplikasi berhenti.
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = mongoClient.Disconnect(ctx)
+	}()
+	mongoDB := mongoClient.Database(config.GetEnv("MONGO_DATABASE", "praktikum_backend"))
+
 	// 4. Perakitan dari dalam ke luar: repository -> service
 	studentRepository := repository.NewStudentRepository(pool)
 	userRepository := repository.NewUserRepository(pool)
@@ -51,10 +67,18 @@ func main() {
 	
 	studentService := service.NewStudentService(studentRepository, pool, permissions)
 
-	// repository menerima DBTX (pool); transaction dibuka lewat TxManager.
+	// Modul 9: repository menerima DBTX (pool); transaction dibuka lewat TxManager.
 	txManager := repository.NewTxManager(pool)
 	courseService := service.NewCourseService(repository.NewCourseRepository(pool), txManager)
 	supervisorService := service.NewSupervisorService(repository.NewSupervisorRepository(pool), txManager)
+
+	// Modul 10: portofolio di MongoDB, data mahasiswa tetap di PostgreSQL.
+	portfolioRepository := repository.NewPortfolioRepository(mongoDB)
+	if err := portfolioRepository.EnsureIndexes(context.Background()); err != nil {
+		logger.Error("gagal membuat index MongoDB", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
+	portfolioService := service.NewPortfolioService(portfolioRepository, studentRepository, permissions)
 
 	jwtManager := helper.NewJWTManager(
 		jwtSecret,
@@ -75,6 +99,8 @@ func main() {
 		Permissions:    permissions,
 		CourseService:  courseService,
 		SupervisorService: supervisorService,
+		Mongo:             mongoClient,
+		PortfolioService:  portfolioService,
 	})
 	port := config.GetEnv("APP_PORT", "3000")
 

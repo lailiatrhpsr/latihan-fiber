@@ -1,8 +1,12 @@
 package route
 
 import (
+	"context"
+	"time"
+
 	"github.com/gofiber/fiber/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	"latihan-fiber/pert4/app/service"
 	"latihan-fiber/pert4/helper"
@@ -17,6 +21,10 @@ type Dependencies struct {
 	AuthService    *service.AuthService
 	CourseService  *service.CourseService
 	SupervisorService *service.SupervisorService
+
+	// Modul 10: MongoDB dan layanan portofolio mahasiswa.
+	Mongo            *mongo.Client
+	PortfolioService *service.PortfolioService
 }
 	
 func Register(app *fiber.App, deps Dependencies) {
@@ -27,7 +35,7 @@ func Register(app *fiber.App, deps Dependencies) {
 	api := app.Group("/api/v1")
 	
 	// --- publik ---
-	api.Get("/health", deps.StudentService.HealthCheck)
+	api.Get("/health", healthCheck(deps.Pool, deps.Mongo))
 
 	// --- autentikasi ---
 	auth := api.Group("/auth", middleware.RequireJSON)
@@ -58,6 +66,17 @@ func Register(app *fiber.App, deps Dependencies) {
 	students.Put("/:id", deps.StudentService.Replace)
 	students.Patch("/:id", deps.StudentService.Patch)
 
+	// --- portofolio mahasiswa (MongoDB) ---
+	// Hak akses bergantung pada kepemilikan data mahasiswa -> diperiksa di service
+	students.Get("/:id/portfolio", deps.PortfolioService.Get)
+	students.Put("/:id/portfolio", deps.PortfolioService.Put)
+	students.Post("/:id/portfolio/projects", deps.PortfolioService.AddProject)
+	students.Delete("/:id/portfolio/projects/:projectId", deps.PortfolioService.RemoveProject)
+
+	portfolios := api.Group("/portfolios",
+		middleware.RequireJSON, middleware.RequireAuth(deps.JWT))
+	portfolios.Get("/stats/technologies", deps.PortfolioService.TopTechnologies)
+
 	// --- kelas dan KRS (Modul 9) ---
 	courses := api.Group("/courses",
 		middleware.RequireJSON, middleware.RequireAuth(deps.JWT))
@@ -86,4 +105,20 @@ func Register(app *fiber.App, deps Dependencies) {
 		middleware.RequireJSON, middleware.RequireAuth(deps.JWT),
 		middleware.RequirePermission(perms, "supervision:manage"))
 	supervisions.Post("/switch", deps.SupervisorService.Switch)
+}
+
+// healthCheck kini memeriksa DUA database. Aplikasi dianggap sehat hanya
+// bila keduanya dapat dihubungi, dan pesan kegagalannya menyebut yang mana.
+func healthCheck(pool *pgxpool.Pool, mongoClient *mongo.Client) fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		ctx, cancel := context.WithTimeout(c.UserContext(), 2*time.Second)
+		defer cancel()
+		if err := pool.Ping(ctx); err != nil {
+			return helper.ServiceUnavailable("PostgreSQL tidak dapat dihubungi")
+		}
+		if err := mongoClient.Ping(ctx, nil); err != nil {
+			return helper.ServiceUnavailable("MongoDB tidak dapat dihubungi")
+		}
+		return helper.Success(c, fiber.StatusOK, "server, PostgreSQL, dan MongoDB berjalan", nil)
+	}
 }
