@@ -15,11 +15,16 @@ var errCreditLimit = errors.New("batas SKS terlampaui")
 
 type CourseService struct {
 	courses repository.CourseRepository
+	outbox  repository.OutboxRepository
 	tx      *repository.TxManager
 }
 
-func NewCourseService(courses repository.CourseRepository, tx *repository.TxManager) *CourseService {
-	return &CourseService{courses: courses, tx: tx}
+func NewCourseService(
+	courses repository.CourseRepository,
+	outbox repository.OutboxRepository,
+	tx *repository.TxManager,
+) *CourseService {
+	return &CourseService{courses: courses, outbox: outbox, tx: tx}
 }
 
 // GET /courses
@@ -114,7 +119,19 @@ func (s *CourseService) Enroll(c *fiber.Ctx) error {
 		if err != nil {
 			return err
 		}
-		// 4. Catat pendaftaran; error di sini ikut membatalkan langkah 3.
+		// 4. Catat event-nya ke outbox, memakai transaction yang sama.
+		//    Urutan di dalam transaction tidak mengubah hasil akhir: bila
+		//    langkah 5 gagal, catatan ini ikut dibatalkan bersama
+		//    penambahan kursi pada langkah 3.
+		if err := s.outbox.WithTx(tx).Insert(ctx, model.EventEnrollmentCreated, model.EnrollmentEvent{
+			UserID: current.UserID, CourseID: enrolled.ID,
+			CourseCode: enrolled.Code, CourseName: enrolled.Name,
+		}); err != nil {
+			return err
+		}
+
+		// 5. Catat pendaftarannya. Bila ternyata sudah terdaftar, error
+		//    di sini membatalkan seluruh langkah sebelumnya.
 		return repo.InsertEnrollment(ctx, courseID, current.UserID)
 	})
 	if err != nil {
@@ -146,8 +163,14 @@ func (s *CourseService) Drop(c *fiber.Ctx) error {
 		if err := repo.DeleteEnrollment(ctx, courseID, current.UserID); err != nil {
 			return err
 		}
-		_, err := repo.DecrementEnrolled(ctx, courseID)
-		return err
+		course, err := repo.DecrementEnrolled(ctx, courseID)
+		if err != nil {
+			return err
+		}
+		return s.outbox.WithTx(tx).Insert(ctx, model.EventEnrollmentDropped, model.EnrollmentEvent{
+			UserID: current.UserID, CourseID: course.ID,
+			CourseCode: course.Code, CourseName: course.Name,
+		})
 	})
 	if err != nil {
 		return translateCourseError(err)
@@ -213,7 +236,16 @@ func (s *CourseService) Swap(c *fiber.Ctx) error {
 		if err != nil {
 			return err
 		}
-		return repo.InsertEnrollment(ctx, req.ToCourseID, current.UserID)
+		if err := repo.InsertEnrollment(ctx, req.ToCourseID, current.UserID); err != nil {
+			return err
+		}
+
+		// Satu event "pindah", bukan dua event "keluar" dan "masuk".
+		return s.outbox.WithTx(tx).Insert(ctx, model.EventEnrollmentSwapped, model.EnrollmentEvent{
+			UserID: current.UserID, CourseID: to.ID,
+			CourseCode: to.Code, CourseName: to.Name,
+			FromCourseCode: from.Code, FromCourseName: from.Name,
+		})
 	})
 	if err != nil {
 		return translateCourseError(err)
@@ -221,8 +253,14 @@ func (s *CourseService) Swap(c *fiber.Ctx) error {
 	return helper.Success(c, fiber.StatusOK, "berhasil pindah kelas", joined)
 }
 
-// PATCH /courses/:id — permission course:manage. Satu UPDATE saja, jadi
-// tanpa WithTx: satu statement di PostgreSQL sudah atomik.
+// PATCH /courses/:id — permission course:manage.
+//
+// Dulu satu UPDATE saja, sehingga tanpa WithTx: satu statement di PostgreSQL
+// sudah atomik. Kini ada DUA penulisan — UPDATE courses dan INSERT outbox —
+// plus satu pembacaan peserta. Tanpa transaction, proses yang mati di antara
+// keduanya meninggalkan kuota yang berubah tanpa event (peserta tidak pernah
+// diberi tahu), atau event tanpa perubahan kuota (peserta diberi tahu soal
+// perubahan yang tidak terjadi). Karena itu ketiganya WAJIB satu transaction.
 func (s *CourseService) UpdateQuota(c *fiber.Ctx) error {
 	ctx, cancel := helper.RequestContext(c)
 	defer cancel()
@@ -238,7 +276,26 @@ func (s *CourseService) UpdateQuota(c *fiber.Ctx) error {
 	if errs := helper.ValidateStruct(req); errs != nil {
 		return helper.Validation(errs)
 	}
-	updated, err := s.courses.UpdateQuota(ctx, id, req.Quota, req.Version)
+
+	var updated model.Course
+	err := s.tx.WithTx(ctx, func(tx repository.DBTX) error {
+		repo := s.courses.WithTx(tx)
+
+		var err error
+		updated, err = repo.UpdateQuota(ctx, id, req.Quota, req.Version)
+		if err != nil {
+			return err
+		}
+		// Snapshot peserta SETELAH row kelas terkunci oleh UPDATE di atas.
+		participants, err := repo.ParticipantIDs(ctx, id)
+		if err != nil {
+			return err
+		}
+		return s.outbox.WithTx(tx).Insert(ctx, model.EventCourseQuotaChanged, model.QuotaChangedEvent{
+			CourseID: updated.ID, CourseCode: updated.Code, CourseName: updated.Name,
+			Quota: updated.Quota, UserIDs: participants,
+		})
+	})
 	if err != nil {
 		return translateCourseError(err)
 	}

@@ -14,26 +14,29 @@ import (
 )
 
 type Dependencies struct {
-	Pool           *pgxpool.Pool
-	JWT            *helper.JWTManager
-	Permissions    *helper.PermissionSet
-	StudentService *service.StudentService
-	AuthService    *service.AuthService
-	CourseService  *service.CourseService
+	Pool              *pgxpool.Pool
+	JWT               *helper.JWTManager
+	Permissions       *helper.PermissionSet
+	StudentService    *service.StudentService
+	AuthService       *service.AuthService
+	CourseService     *service.CourseService
 	SupervisorService *service.SupervisorService
 
 	// Modul 10: MongoDB dan layanan portofolio mahasiswa.
 	Mongo            *mongo.Client
 	PortfolioService *service.PortfolioService
+
+	// Modul 11: layanan notifikasi
+	NotificationService *service.NotificationService
 }
-	
+
 func Register(app *fiber.App, deps Dependencies) {
 	app.Get("/", func(c *fiber.Ctx) error {
 		return c.SendString("Hello, World!")
 	})
 
 	api := app.Group("/api/v1")
-	
+
 	// --- publik ---
 	api.Get("/health", healthCheck(deps.Pool, deps.Mongo))
 
@@ -45,10 +48,9 @@ func Register(app *fiber.App, deps Dependencies) {
 	auth.Post("/logout", deps.AuthService.Logout)
 	auth.Get("/me", middleware.RequireAuth(deps.JWT), deps.AuthService.Me)
 
-
 	students := api.Group("/students",
 		middleware.RequireJSON, middleware.RequireAuth(deps.JWT))
-	
+
 	perms := deps.Permissions
 	// Hak dapat diputuskan tanpa melihat data -> middleware
 	students.Get("/",
@@ -60,14 +62,15 @@ func Register(app *fiber.App, deps Dependencies) {
 	students.Delete("/:id",
 		middleware.RequirePermission(perms, "student:delete"),
 		deps.StudentService.Delete)
-		
+
 	// Hak bergantung pada kepemilikan data -> diperiksa di service
 	students.Get("/:id", deps.StudentService.Get)
 	students.Put("/:id", deps.StudentService.Replace)
 	students.Patch("/:id", deps.StudentService.Patch)
 
-	// --- portofolio mahasiswa (MongoDB) ---
-	// Hak akses bergantung pada kepemilikan data mahasiswa -> diperiksa di service
+	// --- portofolio mahasiswa (Modul 10, MongoDB) ---
+	// Hak akses bergantung pada kepemilikan data mahasiswa -> diperiksa di
+	// service, sama seperti GET/PUT/PATCH /students/:id.
 	students.Get("/:id/portfolio", deps.PortfolioService.Get)
 	students.Put("/:id/portfolio", deps.PortfolioService.Put)
 	students.Post("/:id/portfolio/projects", deps.PortfolioService.AddProject)
@@ -105,6 +108,17 @@ func Register(app *fiber.App, deps Dependencies) {
 		middleware.RequireJSON, middleware.RequireAuth(deps.JWT),
 		middleware.RequirePermission(perms, "supervision:manage"))
 	supervisions.Post("/switch", deps.SupervisorService.Switch)
+
+	// --- notifikasi (diisi oleh worker, dibaca lewat API) — Modul 11 ---
+	notifications := api.Group("/notifications",
+		middleware.RequireJSON,
+		middleware.RequireAuth(deps.JWT))
+	notifications.Get("/mine", deps.NotificationService.Mine)
+
+	admin := api.Group("/admin",
+		middleware.RequireJSON,
+		middleware.RequireAuth(deps.JWT))
+	admin.Get("/queue", middleware.RequirePermission(perms, "queue:monitor"), deps.NotificationService.Monitor)
 }
 
 // healthCheck kini memeriksa DUA database. Aplikasi dianggap sehat hanya

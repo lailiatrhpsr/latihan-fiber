@@ -40,6 +40,15 @@ func (m *TxManager) WithTx(ctx context.Context, fn func(tx DBTX) error) error {
 	return err
 }
 
+// WithTxOnce sama dengan WithTx, tetapi TIDAK PERNAH melakukan retry.
+//
+// Dipakai ketika fn memang harus melakukan sesuatu di luar database —
+// mengirim email, melakukan enqueue task — sambil memegang lock
+// di database. Tanggung jawab retry dipindahkan ke pemanggil.
+func (m *TxManager) WithTxOnce(ctx context.Context, fn func(tx DBTX) error) error {
+	return m.runOnce(ctx, fn)
+}
+
 func (m *TxManager) runOnce(ctx context.Context, fn func(tx DBTX) error) error {
 	tx, err := m.pool.Begin(ctx)
 	if err != nil {
