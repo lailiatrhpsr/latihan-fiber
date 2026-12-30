@@ -20,6 +20,22 @@ func NewSupervisorService(s repository.SupervisorRepository, tx *repository.TxMa
 }
 
 // POST /supervisors/:id/assign  {"student_id": n}
+// Assign godoc
+//
+// @Summary      Menetapkan pembimbing untuk seorang mahasiswa
+// @Description  Membutuhkan permission supervision:manage. Kuota diambil atomik.
+// @Tags         supervision
+// @Accept       json
+// @Produce      json
+// @Param        id    path      int                  true  "ID pembimbing"
+// @Param        body  body      model.AssignRequest  true  "Mahasiswa yang dibimbing"
+// @Success      200   {object}  model.WebResponse{data=model.Supervisor}
+// @Failure      403   {object}  model.ErrorResponse
+// @Failure      404   {object}  model.ErrorResponse
+// @Failure      409   {object}  model.ErrorResponse  "Kuota penuh atau mahasiswa sudah punya pembimbing"
+// @Failure      422   {object}  model.ErrorResponse
+// @Security     BearerAuth
+// @Router       /supervisors/{id}/assign [post]
 func (s *SupervisorService) Assign(c *fiber.Ctx) error {
 	ctx, cancel := helper.RequestContext(c)
 	defer cancel()
@@ -41,7 +57,7 @@ func (s *SupervisorService) Assign(c *fiber.Ctx) error {
 		repo := s.supervisors.WithTx(tx)
 
 		// Kunci row students: dua penetapan serentak untuk mahasiswa yang
-		// sama harus antre; yang kedua gagal di UNIQUE(student_id).
+		// sama harus antre; yang kedua kelak gagal di UNIQUE(student_id).
 		if err := repo.LockStudent(ctx, req.StudentID); err != nil {
 			return err
 		}
@@ -60,6 +76,21 @@ func (s *SupervisorService) Assign(c *fiber.Ctx) error {
 }
 
 // POST /supervisions/switch  {"student_id": n, "to_supervisor_id": m}
+// Switch godoc
+//
+// @Summary      Memindahkan mahasiswa ke pembimbing lain
+// @Description  Membutuhkan permission supervision:manage.
+// @Tags         supervision
+// @Accept       json
+// @Produce      json
+// @Param        body  body      model.SwitchSupervisorRequest  true  "Mahasiswa dan pembimbing tujuan"
+// @Success      200   {object}  model.WebResponse{data=model.Supervisor}
+// @Failure      403   {object}  model.ErrorResponse
+// @Failure      404   {object}  model.ErrorResponse
+// @Failure      409   {object}  model.ErrorResponse
+// @Failure      422   {object}  model.ErrorResponse
+// @Security     BearerAuth
+// @Router       /supervisions/switch [post]
 func (s *SupervisorService) Switch(c *fiber.Ctx) error {
 	ctx, cancel := helper.RequestContext(c)
 	defer cancel()
@@ -108,6 +139,22 @@ func (s *SupervisorService) Switch(c *fiber.Ctx) error {
 }
 
 // PATCH /supervisors/:id — optimistic locking, satu UPDATE tanpa WithTx.
+//
+// UpdateQuota godoc
+//
+// @Summary      Mengubah kuota pembimbing
+// @Description  Optimistic locking dengan version. Membutuhkan permission supervision:manage.
+// @Tags         supervision
+// @Accept       json
+// @Produce      json
+// @Param        id    path      int                              true  "ID pembimbing"
+// @Param        body  body      model.UpdateSupervisorQuotaRequest  true  "Kuota baru dan version"
+// @Success      200   {object}  model.WebResponse{data=model.Supervisor}
+// @Failure      403   {object}  model.ErrorResponse
+// @Failure      404   {object}  model.ErrorResponse
+// @Failure      409   {object}  model.ErrorResponse  "VERSION_CONFLICT atau kuota di bawah jumlah bimbingan"
+// @Security     BearerAuth
+// @Router       /supervisors/{id} [patch]
 func (s *SupervisorService) UpdateQuota(c *fiber.Ctx) error {
 	ctx, cancel := helper.RequestContext(c)
 	defer cancel()

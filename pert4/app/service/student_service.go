@@ -39,17 +39,33 @@ func (s *StudentService) HealthCheck(c *fiber.Ctx) error {
 }
 
 // GET /api/v1/students
+//
+// List godoc
+//
+// @Summary      Daftar mahasiswa (offset pagination)
+// @Description  Membutuhkan permission student:list.
+// @Tags         students
+// @Produce      json
+// @Param        page       query     int     false  "Nomor halaman"  default(1)
+// @Param        limit      query     int     false  "Jumlah per halaman"  default(10)
+// @Param        search     query     string  false  "Cari pada nama"
+// @Param        sort       query     string  false  "Kolom urut"  Enums(id, name, grade)  default(id)
+// @Param        order      query     string  false  "Arah urut"  Enums(asc, desc)  default(asc)
+// @Param        is_active  query     bool    false  "Saring status aktif"
+// @Success      200  {object}  model.WebResponse{data=[]model.Student}
+// @Failure      401  {object}  model.ErrorResponse
+// @Failure      403  {object}  model.ErrorResponse
+// @Security     BearerAuth
+// @Router       /students [get]
 func (s *StudentService) List(c *fiber.Ctx) error {
-	format, err := helper.Negotiate(c, helper.FormatJSON, helper.FormatCSV)
+	q := helper.ParseListQuery(c)
+
+	students, meta, err := s.repo.FindAll(c.Context(), q)
 	if err != nil {
-		return err
+		return helper.Internal(err)
 	}
 
-	useCursor := c.Query("cursor") != "" || c.Query("mode") == "cursor"
-	if useCursor {
-		return s.listByCursor(c, format)
-	}
-	return s.listByOffset(c, format)
+	return helper.SuccessList(c, "daftar mahasiswa berhasil diambil", students, meta)
 }
 
 func (s *StudentService) listByOffset(c *fiber.Ctx, format string) error {
@@ -77,8 +93,9 @@ func (s *StudentService) listByCursor(c *fiber.Ctx, format string) error {
 		return helper.Internal(err)
 	}
 
-	// Baris tambahan hasil limit+1 dipotong disini. Hanya penanda bahwa 
-	// masih ada halaman berikutnya, bukan bagian dari halaman ini.
+	// Baris tambahan hasil limit+1 (lihat FindAfterCursor) dipotong di
+	// sini. Ia hanya penanda bahwa masih ada halaman berikutnya, bukan
+	// bagian dari halaman ini.
 	hasMore := len(rows) > q.Limit
 	if hasMore {
 		rows = rows[:q.Limit]
@@ -97,6 +114,20 @@ func (s *StudentService) listByCursor(c *fiber.Ctx, format string) error {
 }
 
 // GET /api/v1/students/:id
+//
+// Get godoc
+//
+// @Summary   Detail satu mahasiswa
+// @Description  Pemilik data atau pemegang permission student:read:any.
+// @Tags      students
+// @Produce   json
+// @Param     id   path      int  true  "ID mahasiswa"
+// @Success   200  {object}  model.WebResponse{data=model.Student}
+// @Failure   400  {object}  model.ErrorResponse
+// @Failure   403  {object}  model.ErrorResponse
+// @Failure   404  {object}  model.ErrorResponse
+// @Security  BearerAuth
+// @Router    /students/{id} [get]
 func (s *StudentService) Get(c *fiber.Ctx) error {
 	current, ok := helper.CurrentUser(c)
 	if !ok {
@@ -122,6 +153,22 @@ func (s *StudentService) Get(c *fiber.Ctx) error {
 
 // POST /api/v1/students
 // Dijaga middleware dengan permission student:create (lihat route/route.go).
+//
+// Create godoc
+//
+// @Summary      Membuat data mahasiswa
+// @Description  Membutuhkan permission student:create.
+// @Tags         students
+// @Accept       json
+// @Produce      json
+// @Param        body  body      model.CreateStudentRequest  true  "Data mahasiswa baru"
+// @Success      201   {object}  model.WebResponse{data=model.Student}
+// @Header       201   {string}  Location  "URL mahasiswa baru"
+// @Failure      403   {object}  model.ErrorResponse
+// @Failure      409   {object}  model.ErrorResponse  "NIM sudah dipakai"
+// @Failure      422   {object}  model.ErrorResponse
+// @Security     BearerAuth
+// @Router       /students [post]
 func (s *StudentService) Create(c *fiber.Ctx) error {
 	current, ok := helper.CurrentUser(c)
 	if !ok {
@@ -156,6 +203,22 @@ func (s *StudentService) Create(c *fiber.Ctx) error {
 }
 
 // PUT /api/v1/students/:id (Replace seluruh field)
+//
+// Replace godoc
+//
+// @Summary      Mengganti seluruh data mahasiswa (PUT)
+// @Tags         students
+// @Accept       json
+// @Produce      json
+// @Param        id    path      int                         true  "ID mahasiswa"
+// @Param        body  body      model.ReplaceStudentRequest  true  "Data pengganti"
+// @Success      200   {object}  model.WebResponse{data=model.Student}
+// @Failure      403   {object}  model.ErrorResponse
+// @Failure      404   {object}  model.ErrorResponse
+// @Failure      409   {object}  model.ErrorResponse
+// @Failure      422   {object}  model.ErrorResponse
+// @Security     BearerAuth
+// @Router       /students/{id} [put]
 func (s *StudentService) Replace(c *fiber.Ctx) error {
 	current, ok := helper.CurrentUser(c)
 	if !ok {
@@ -202,6 +265,22 @@ func (s *StudentService) Replace(c *fiber.Ctx) error {
 }
 
 // PATCH /api/v1/students/:id (Partial Update)
+//
+// Patch godoc
+//
+// @Summary      Mengubah sebagian data mahasiswa (PATCH)
+// @Tags         students
+// @Accept       json
+// @Produce      json
+// @Param        id    path      int                        true  "ID mahasiswa"
+// @Param        body  body      model.PatchStudentRequest  true  "Field yang diubah"
+// @Success      200   {object}  model.WebResponse{data=model.Student}
+// @Failure      403   {object}  model.ErrorResponse
+// @Failure      404   {object}  model.ErrorResponse
+// @Failure      409   {object}  model.ErrorResponse
+// @Failure      422   {object}  model.ErrorResponse
+// @Security     BearerAuth
+// @Router       /students/{id} [patch]
 func (s *StudentService) Patch(c *fiber.Ctx) error {
 	current, ok := helper.CurrentUser(c)
 	if !ok {
@@ -215,15 +294,7 @@ func (s *StudentService) Patch(c *fiber.Ctx) error {
 
 	var req model.PatchStudentRequest
 	if err := c.BodyParser(&req); err != nil {
-		return helper.BadRequest("body harus berupa JSON yang valid")
-	}
-
-	if IsEmptyPatch(req) {
-		return helper.BadRequest("body PATCH harus memuat setidaknya satu field")
-	}
-
-	if errs := helper.ValidateStruct(req); errs != nil {
-		return helper.Validation(errs)
+		return helper.BadRequest("body tidak valid")
 	}
 
 	existing, err := s.repo.FindByID(c.Context(), id)
@@ -246,6 +317,18 @@ func (s *StudentService) Patch(c *fiber.Ctx) error {
 }
 
 // DELETE /api/v1/students/:id
+//
+// Delete godoc
+//
+// @Summary      Menghapus data mahasiswa
+// @Description  Membutuhkan permission student:delete.
+// @Tags         students
+// @Param        id   path  int  true  "ID mahasiswa"
+// @Success      204  "Berhasil dihapus; tanpa body"
+// @Failure      403  {object}  model.ErrorResponse
+// @Failure      404  {object}  model.ErrorResponse
+// @Security     BearerAuth
+// @Router       /students/{id} [delete]
 func (s *StudentService) Delete(c *fiber.Ctx) error {
 	id, valid := helper.ParamID(c)
 	if !valid {

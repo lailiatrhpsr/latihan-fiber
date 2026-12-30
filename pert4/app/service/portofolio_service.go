@@ -62,6 +62,19 @@ func (s *PortfolioService) authorize(c *fiber.Ctx, anyPermission string) (int, e
 
 // ---------- GET /students/:id/portfolio ----------
 
+// Get godoc
+//
+// @Summary      Portofolio seorang mahasiswa
+// @Description  Pemilik data atau pemegang permission student:read:any. Mengembalikan 404 bila portofolio belum dibuat.
+// @Tags         portfolio
+// @Produce      json
+// @Param        id   path      int  true  "ID mahasiswa"
+// @Success      200  {object}  model.WebResponse{data=model.Portfolio}
+// @Failure      400  {object}  model.ErrorResponse
+// @Failure      403  {object}  model.ErrorResponse
+// @Failure      404  {object}  model.ErrorResponse
+// @Security     BearerAuth
+// @Router       /students/{id}/portfolio [get]
 func (s *PortfolioService) Get(c *fiber.Ctx) error {
 	studentID, err := s.authorize(c, "student:read:any")
 	if err != nil {
@@ -79,6 +92,23 @@ func (s *PortfolioService) Get(c *fiber.Ctx) error {
 
 // ---------- PUT /students/:id/portfolio ----------
 
+// Put godoc
+//
+// @Summary      Membuat atau mengganti seluruh portofolio
+// @Description  Semantik PUT: isi lama dibuang. 201 bila baru dibuat, 200 bila diganti. Teknologi dinormalisasi menjadi huruf kecil tanpa duplikat.
+// @Tags         portfolio
+// @Accept       json
+// @Produce      json
+// @Param        id    path      int                         true  "ID mahasiswa"
+// @Param        body  body      model.PutPortfolioRequest   true  "Isi portofolio"
+// @Success      200   {object}  model.WebResponse{data=model.Portfolio}
+// @Success      201   {object}  model.WebResponse{data=model.Portfolio}
+// @Failure      400   {object}  model.ErrorResponse
+// @Failure      403   {object}  model.ErrorResponse
+// @Failure      404   {object}  model.ErrorResponse
+// @Failure      422   {object}  model.ErrorResponse  "Validasi gagal"
+// @Security     BearerAuth
+// @Router       /students/{id}/portfolio [put]
 func (s *PortfolioService) Put(c *fiber.Ctx) error {
 	studentID, err := s.authorize(c, "student:update:any")
 	if err != nil {
@@ -139,6 +169,22 @@ func (s *PortfolioService) Put(c *fiber.Ctx) error {
 
 // ---------- POST /students/:id/portfolio/projects ----------
 
+// AddProject godoc
+//
+// @Summary      Menambah satu proyek ke portofolio
+// @Description  Kode error 409: PROJECT_LIMIT (maksimal 20 proyek).
+// @Tags         portfolio
+// @Accept       json
+// @Produce      json
+// @Param        id    path      int                 true  "ID mahasiswa"
+// @Param        body  body      model.ProjectInput  true  "Proyek baru"
+// @Success      201   {object}  model.WebResponse{data=model.Portfolio}
+// @Failure      403   {object}  model.ErrorResponse
+// @Failure      404   {object}  model.ErrorResponse  "Mahasiswa atau portofolio tidak ada"
+// @Failure      409   {object}  model.ErrorResponse  "PROJECT_LIMIT"
+// @Failure      422   {object}  model.ErrorResponse
+// @Security     BearerAuth
+// @Router       /students/{id}/portfolio/projects [post]
 func (s *PortfolioService) AddProject(c *fiber.Ctx) error {
 	studentID, err := s.authorize(c, "student:update:any")
 	if err != nil {
@@ -168,6 +214,18 @@ func (s *PortfolioService) AddProject(c *fiber.Ctx) error {
 
 // ---------- DELETE /students/:id/portfolio/projects/:projectId ----------
 
+// RemoveProject godoc
+//
+// @Summary   Menghapus satu proyek dari portofolio
+// @Tags      portfolio
+// @Param     id         path  int     true  "ID mahasiswa"
+// @Param     projectId  path  string  true  "ID proyek (ObjectID heksadesimal)"
+// @Success   204  "Berhasil dihapus; tanpa body"
+// @Failure   400  {object}  model.ErrorResponse  "ID proyek tidak valid"
+// @Failure   403  {object}  model.ErrorResponse
+// @Failure   404  {object}  model.ErrorResponse
+// @Security  BearerAuth
+// @Router    /students/{id}/portfolio/projects/{projectId} [delete]
 func (s *PortfolioService) RemoveProject(c *fiber.Ctx) error {
 	studentID, err := s.authorize(c, "student:update:any")
 	if err != nil {
@@ -184,6 +242,16 @@ func (s *PortfolioService) RemoveProject(c *fiber.Ctx) error {
 
 // ---------- GET /portfolios/stats/technologies ----------
 
+// TopTechnologies godoc
+//
+// @Summary   Sepuluh teknologi terpopuler
+// @Description  Aggregation seluruh portofolio.
+// @Tags      portfolio
+// @Produce   json
+// @Success   200  {object}  model.WebResponse{data=[]model.TechnologyStat}
+// @Failure   401  {object}  model.ErrorResponse
+// @Security  BearerAuth
+// @Router    /portfolios/stats/technologies [get]
 func (s *PortfolioService) TopTechnologies(c *fiber.Ctx) error {
 	ctx, cancel := helper.RequestContext(c)
 	defer cancel()

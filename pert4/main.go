@@ -17,12 +17,25 @@ import (
 	"latihan-fiber/pert4/app/service"
 	"latihan-fiber/pert4/config"
 	"latihan-fiber/pert4/database"
+	_ "latihan-fiber/pert4/docs" // hasil swag init; mendaftarkan spesifikasi ke swagger
 	"latihan-fiber/pert4/helper"
 	"latihan-fiber/pert4/route"
 )
 
 const minSecretLength = 32
 
+// Blok komentar di bawah ini adalah informasi UMUM dokumentasi API. swag
+// hanya membacanya dari file yang disebut pada flag -g (bawaannya main.go).
+//
+// @title                       API Praktikum Backend Lanjut (Mahasiswa, KRS, Portofolio)
+// @version                     1.0
+// @description                 API data mahasiswa, pendaftaran kelas (KRS), portofolio, pembimbing, dan notifikasi.
+// @description                 Seluruh endpoint selain /auth dan /health memerlukan access token.
+// @BasePath                    /api/v1
+// @securityDefinitions.apikey  BearerAuth
+// @in                          header
+// @name                        Authorization
+// @description                 Isi dengan: Bearer <access_token>
 func main() {
 	config.LoadEnv()
 	logger := config.NewLogger()
@@ -140,6 +153,7 @@ func startAPI(logger *slog.Logger, pool *pgxpool.Pool) *fiber.App {
 
 	app := config.NewApp(logger, route.Dependencies{
 		Pool:              pool,
+		EnableSwagger:     config.GetEnv("SWAGGER_ENABLED", "false") == "true",
 		JWT:               jwtManager,
 		StudentService:    studentService,
 		AuthService:       authService,

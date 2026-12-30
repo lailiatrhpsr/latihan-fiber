@@ -6,6 +6,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
+	swagger "github.com/gofiber/swagger"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	"latihan-fiber/pert4/app/service"
@@ -26,11 +27,21 @@ type Dependencies struct {
 	Mongo            *mongo.Client
 	PortfolioService *service.PortfolioService
 
-	// Modul 11: layanan notifikasi
+	// Modul 11
 	NotificationService *service.NotificationService
+
+	// EnableSwagger menyalakan Swagger UI di /swagger. Di production
+	// sebaiknya dimatikan: dokumentasi lengkap adalah peta gratis bagi
+	// penyerang.
+	EnableSwagger bool
 }
 
 func Register(app *fiber.App, deps Dependencies) {
+	if deps.EnableSwagger {
+		// Swagger UI: http://localhost:3000/swagger/index.html
+		app.Get("/swagger/*", swagger.HandlerDefault)
+	}
+
 	app.Get("/", func(c *fiber.Ctx) error {
 		return c.SendString("Hello, World!")
 	})
@@ -123,6 +134,15 @@ func Register(app *fiber.App, deps Dependencies) {
 
 // healthCheck kini memeriksa DUA database. Aplikasi dianggap sehat hanya
 // bila keduanya dapat dihubungi, dan pesan kegagalannya menyebut yang mana.
+//
+// Health godoc
+//
+// @Summary      Memeriksa server, PostgreSQL, dan MongoDB
+// @Tags         health
+// @Produce      json
+// @Success      200  {object}  model.WebResponse
+// @Failure      503  {object}  model.ErrorResponse  "PostgreSQL atau MongoDB tidak dapat dihubungi"
+// @Router       /health [get]
 func healthCheck(pool *pgxpool.Pool, mongoClient *mongo.Client) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		ctx, cancel := context.WithTimeout(c.UserContext(), 2*time.Second)

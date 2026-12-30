@@ -34,6 +34,20 @@ func NewAuthService(
 }
 
 // POST /api/v1/auth/register
+//
+// Register godoc
+//
+// @Summary      Mendaftarkan akun baru
+// @Description  Role akun baru selalu "user". Password minimal 8 karakter dan memuat huruf serta angka.
+// @Tags         auth
+// @Accept       json
+// @Produce      json
+// @Param        body  body      model.RegisterRequest  true  "Data akun baru"
+// @Success      201   {object}  model.WebResponse{data=model.User}
+// @Failure      400   {object}  model.ErrorResponse  "Body bukan JSON yang valid"
+// @Failure      409   {object}  model.ErrorResponse  "Username sudah dipakai"
+// @Failure      422   {object}  model.ErrorResponse  "Validasi gagal; detail per field ada di fields"
+// @Router       /auth/register [post]
 func (s *AuthService) Register(c *fiber.Ctx) error {
 	var req model.RegisterRequest
 	if err := c.BodyParser(&req); err != nil {
@@ -70,6 +84,19 @@ func (s *AuthService) Register(c *fiber.Ctx) error {
 }
 
 // POST /api/v1/auth/login
+//
+// Login godoc
+//
+// @Summary      Login dan mendapatkan pasangan token
+// @Description  Dibatasi 5 kali gagal per menit per IP.
+// @Tags         auth
+// @Accept       json
+// @Produce      json
+// @Param        body  body      model.LoginRequest  true  "Username dan password"
+// @Success      200   {object}  model.WebResponse{data=model.TokenPair}
+// @Failure      401   {object}  model.ErrorResponse  "Username atau password salah"
+// @Failure      429   {object}  model.ErrorResponse  "Terlalu banyak percobaan login"
+// @Router       /auth/login [post]
 func (s *AuthService) Login(c *fiber.Ctx) error {
 	var req model.LoginRequest
 	if err := c.BodyParser(&req); err != nil {
@@ -101,6 +128,18 @@ func (s *AuthService) Login(c *fiber.Ctx) error {
 }
 
 // POST /api/v1/auth/refresh
+//
+// Refresh godoc
+//
+// @Summary      Menukar refresh token dengan pasangan token baru
+// @Description  Refresh token lama langsung dicabut (rotation).
+// @Tags         auth
+// @Accept       json
+// @Produce      json
+// @Param        body  body      model.RefreshRequest  true  "Refresh token"
+// @Success      200   {object}  model.WebResponse{data=model.TokenPair}
+// @Failure      401   {object}  model.ErrorResponse  "Refresh token tidak valid, kedaluwarsa, atau sudah dicabut"
+// @Router       /auth/refresh [post]
 func (s *AuthService) Refresh(c *fiber.Ctx) error {
 	var req model.RefreshRequest
 	if err := c.BodyParser(&req); err != nil {
@@ -134,6 +173,18 @@ func (s *AuthService) Refresh(c *fiber.Ctx) error {
 }
 
 // POST /api/v1/auth/logout
+//
+// Logout godoc
+//
+// @Summary      Logout: mencabut refresh token
+// @Description  Selalu menjawab 200 walau token tidak dikenal, agar client tidak dapat menebak token yang valid.
+// @Tags         auth
+// @Accept       json
+// @Produce      json
+// @Param        body  body      model.RefreshRequest  true  "Refresh token yang dicabut"
+// @Success      200   {object}  model.WebResponse
+// @Failure      400   {object}  model.ErrorResponse  "Body bukan JSON yang valid"
+// @Router       /auth/logout [post]
 func (s *AuthService) Logout(c *fiber.Ctx) error {
 	var req model.RefreshRequest
 	if err := c.BodyParser(&req); err != nil {
@@ -146,6 +197,16 @@ func (s *AuthService) Logout(c *fiber.Ctx) error {
 }
 
 // GET /api/v1/auth/me
+//
+// Me godoc
+//
+// @Summary   Profil akun yang sedang login
+// @Tags      auth
+// @Produce   json
+// @Success   200  {object}  model.WebResponse{data=model.User}
+// @Failure   401  {object}  model.ErrorResponse
+// @Security  BearerAuth
+// @Router    /auth/me [get]
 func (s *AuthService) Me(c *fiber.Ctx) error {
 	authUser, ok := helper.CurrentUser(c)
 	if !ok {

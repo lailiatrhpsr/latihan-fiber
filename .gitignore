@@ -1,5 +1,7 @@
 # Abaikan file kredensial environment
 .env
 *.env
+.env.test
+*.env.test
 pert3/.env
 logs/
